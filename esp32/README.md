@@ -54,4 +54,4 @@ recalibrating about once a month and wears out within a year in the water, which
 doesn't fit a system meant to run unattended. Water level only drops slowly, and
 someone tops the tank off every week.
 
-The sketches aren't in this repo yet.
+The sketches are kept private.
