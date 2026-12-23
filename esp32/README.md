@@ -7,6 +7,8 @@ Two ESP32s run on the tank. Both are built and working.
 An ESP32 on a breadboard at the tank, powered from the Pi's USB port. Only the
 probe goes in the water.
 
+![ESP32 and DS18B20 adapter on the breadboard](../docs/photos/ae0df447-9535-4c87-97f3-e4fce5ff9c66.jpg)
+
 | DS18B20 adapter | ESP32 pin | Carries |
 |---|---|---|
 | `VCC` | 3V3 | 3.3 V power |
@@ -38,6 +40,8 @@ to 27 °C. The probe hasn't been checked against a reference thermometer yet.
 ## 2. Camera pan node
 
 A second ESP32 drives a 28BYJ-48 stepper that turns the post holding the camera.
+
+![The pan mount holding the camera](../docs/photos/camera-pan-mount.jpg)
 
 - The Pi sends a short command over USB serial. `M 5` turns the camera 5°.
 - The limit is 90° each way. The ESP32 enforces it, so a bad command can't drive
