@@ -80,7 +80,7 @@ from anywhere.
 
 **About the code here:** this repo has the November version of the feeder and
 web page. The final `app.py` (temperature, password, auto-feed switch, pan
-control) and the two ESP32 sketches aren't in this repo yet.
+control) and the two ESP32 sketches are kept private.
 
 ## Hardware
 
@@ -399,7 +399,6 @@ in hand.
 
 ## Roadmap
 
-- Commit the final `app.py`, `pan.py` and both ESP32 sketches to this repo.
 - Commit the CAD sources and `.stl` files to `cad/`.
 - Weigh several doses on a 0.01 g scale.
 - Check the probe against a reference thermometer and store any offset.
