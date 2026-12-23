@@ -1,17 +1,19 @@
 # Smart Fish Tank
 
-A research aquarium at the University of Rhode Island's CYPHER Lab, built
-around two Raspberry Pi 5s: one **watches the fish** with a USB camera and
-YOLOv8, the other **feeds them** with a 3D-printed, stepper-driven drum feeder
-that anyone on the lab network can trigger from a phone. Every printed part was
-designed parametrically in code (KCL in Zoo Design Studio), geometry-checked in
-Python before printing, printed in PETG, and assembled and tested by hand
-against the real hardware.
+An IoT system that lets me feed the fish, watch them live and check the water
+temperature from my phone. It runs on the tank in the University of Rhode
+Island's CYPHER Lab: one **Raspberry Pi 5** is the hub, a **3D-printed feeder**
+drops a fixed dose of food, one **ESP32** reads the water temperature, and a
+second **ESP32** pans the camera. Everything is on one web page, reached over
+Tailscale with no port open on the lab router.
+
+Final project for ELE 594 Internet of Things (Fall 2026). The Pi ran for
+**31 days without a restart** while feeding once a day on its own.
 
 ![Platform](https://img.shields.io/badge/platform-Raspberry%20Pi%205-c7254e)
 ![Language](https://img.shields.io/badge/python-3.11-3572A5)
 ![Feeder](https://img.shields.io/badge/feeder-working-2d6a4f)
-![ESP32](https://img.shields.io/badge/ESP32%20nodes-planned-0e7c86)
+![ESP32](https://img.shields.io/badge/ESP32%20nodes-working-2d6a4f)
 
 ![The tank with the feeder mounted on the back](docs/photos/tank-feeder-mounted.jpg)
 
@@ -22,58 +24,63 @@ and 28BYJ-48 motor on the back, Pi power supply on the shelf.*
 
 | Piece | State |
 |---|---|
-| Auto feeder (drum, hopper, ramp inserts, plate, saddle) | **Built and running** on the tank |
-| `feeder.py` with position memory and daily limit | **Running**, homing repeatable at 2.5 ms/step |
-| Phone feed page over Tailscale (`app.py`, systemd service) | **Running** |
-| Vision Pi: MJPEG stream + YOLOv8 fish detection | **Running** (first camera position; new mount pending) |
-| Camera mount v5 (desk clamp, telescoping post, dock) | Designed, ready to print |
-| ESP32 water-quality node (temperature, pH, level) | **Planned**, spec in [`esp32/`](esp32/README.md) |
-| ESP32 camera pan head | Designed concept, after the mount is printed |
-| Fish-health classifier (ELE 588 project) | In progress |
-| Cloud coordination across nodes | Roadmap |
+| Auto feeder (drum, hopper, ramp inserts, lid, plate, saddle) | **Built and running** on the tank |
+| 8 AM automatic feed, daily limit, feed log | **Running**, no double feeds in the log |
+| Web page: Feed button, auto-feed switch, temperature, live video | **Running** as a systemd service over Tailscale |
+| Temperature node (ESP32 + DS18B20 on a breadboard) | **Built and running**, a reading every 30 s |
+| Camera pan mount (ESP32 + second stepper, 3D-printed) | **Built and running**, 5° per tap, ±90° |
+| pH and water level sensing | Dropped, see [`esp32/`](esp32/README.md) |
+| Dose weight and probe accuracy | Still to be measured, see [Results](#results) |
+| Fish-health classifier (ELE 588 project) | Separate course project |
 
 ## System overview
 
-![System architecture](docs/images/architecture.png)
+```mermaid
+flowchart LR
+    You["Phone or laptop"] <-->|"Tailscale VPN: web page"| Pi["Raspberry Pi 5 (hub)<br/>web page, 8 AM feed,<br/>live video, temperature log"]
+    Pi -->|"GPIO: feed command"| Feeder["Feeder<br/>28BYJ-48 + ULN2003"]
+    Camera["Arducam 12 MP camera"] -->|"USB: live video"| Pi
+    Pi -->|"USB serial: turn command"| Pan["Pan mount<br/>ESP32 + 28BYJ-48"]
+    Temp["Temperature node<br/>ESP32 + DS18B20"] -->|"Wi-Fi, HTTP POST: temperature"| Pi
+```
 
-Solid blocks are built; dashed blocks are the roadmap. In IoT-maturity terms the
-system today is a single edge node with local control and remote access. The
-roadmap adds independent sensing and camera nodes and moves the database and
-controller logic to the cloud, which is what pushes it toward a multi-node level.
+This is IoT Level 5: several nodes report to one coordinator, the Pi. All
+decisions are made at the tank and all data stays on the Pi, so there is no
+cloud service in the loop. The Pi enforces the feeding limits and checks every
+temperature reading, and the pan ESP32 refuses to turn past ±90°.
 
-### 3D layout, including the planned ESP32 nodes
+### 3D layout (early plan)
 
 [![3D layout of the tank, feeder, Pi saddle and ESP32 water node](docs/images/esp32-node-3d.png)](https://mubarizsaeed.github.io/smart-fish-tank/docs/esp32_node_3d.html)
 
 **[Open the interactive version](https://mubarizsaeed.github.io/smart-fish-tank/docs/esp32_node_3d.html)**
 (three.js; drag to orbit, toggle water and labels) or open
-[`docs/esp32_node_3d.html`](docs/esp32_node_3d.html) locally. Solid parts are
-built; the translucent teal parts are the planned ESP32 water-quality node
-behind the back glass with its three probes in the water, and the ESP32 pan head
-in the base of the camera mount.
+[`docs/esp32_node_3d.html`](docs/esp32_node_3d.html) locally. I drew this before
+building the ESP32 nodes, so it still shows the pH and water level sensors I
+later dropped and the older camera mount.
 
 ## What it does today
 
 The tank is a LANDEN 60P rimless aquarium (600 × 300 × 360 mm, 6 mm glass,
-roughly 17 gallons) stocked with eight cherry barbs. Nobody is in the lab on
-weekends, so the fish needed a feeder that could be triggered remotely and
-trusted to dispense the same small dose every time. The feeder also gives the
-computer-vision work something it did not have before: an exact timestamp for
-every feeding event, logged automatically, which becomes ground truth for
-behaviour classification.
+roughly 16 gallons) stocked with eight cherry barbs. Nobody is in the lab on
+weekends and breaks, so I needed to feed the fish, see them and check the water
+from anywhere.
 
-Three pieces work together:
+- **The hub.** A Raspberry Pi 5 in a printed saddle on the back of the tank
+  serves the web page, drives the feeder, streams the camera and stores the
+  latest temperature.
+- **The feeder.** A drum with a fixed-volume pocket, turned by a 28BYJ-48 geared
+  stepper through a ULN2003 driver board. It feeds at 8 AM on its own or when I
+  press **Feed**, which asks for a password first.
+- **The temperature node.** An ESP32 on a breadboard reads a waterproof DS18B20
+  probe and POSTs the temperature to the Pi over Wi-Fi every 30 seconds.
+- **The camera.** An Arducam 12 MP USB camera streams at 960 × 540, 12 fps. I
+  tap an arrow on the page, the Pi sends a command such as `M 5` over USB
+  serial, and a second ESP32 steps the motor that turns the camera.
 
-- **Vision Pi.** A Raspberry Pi 5 with an Arducam 12 MP autofocus USB camera
-  (IMX708) runs a Flask/Waitress MJPEG livestream and local YOLOv8 fish
-  detection with bounding boxes drawn on the frames.
-- **Feeder Pi.** A second Raspberry Pi 5, mounted in a printed saddle bracket
-  that hangs off the back of the tank, drives the stepper feeder and serves a
-  small Flask page so anyone on the lab's private Tailscale network can tap
-  **Feed** from a phone.
-- **The feeder.** A drum feeder with a fixed-volume dose pocket, turned by a
-  28BYJ-48 geared stepper through a ULN2003 driver board, powered straight from
-  the Pi's 5 V header. No soldering anywhere in the build.
+**About the code here:** this repo has the November version of the feeder and
+web page. The final `app.py` (temperature, password, auto-feed switch, pan
+control) and the two ESP32 sketches aren't in this repo yet.
 
 ## Hardware
 
@@ -81,10 +88,12 @@ Three pieces work together:
 |---|---|
 | Tank | LANDEN 60P, 600 × 300 × 360 mm, 6 mm glass, Seachem Tidal 35 filter |
 | Fish | 8 cherry barbs (*Puntius titteya*) |
-| Water testing | API freshwater liquid test kit (continuous sensing is the ESP32 plan) |
-| Vision computer | Raspberry Pi 5, Arducam 12 MP autofocus USB camera (IMX708) |
-| Feeder computer | Raspberry Pi 5, Raspberry Pi OS Lite 64-bit, booting from a 64 GB USB stick |
-| Motor | 28BYJ-48 5 V geared stepper |
+| Water testing | DS18B20 probe for temperature, API freshwater liquid test kit for the rest |
+| Hub | Raspberry Pi 5, Raspberry Pi OS Lite 64-bit, booting from a 64 GB USB stick |
+| Temperature node | ESP32, waterproof DS18B20 probe, adapter board with pull-up resistor, breadboard |
+| Camera | Arducam 12 MP autofocus USB camera (IMX708) |
+| Pan mount | ESP32 and a second 28BYJ-48 in a 3D-printed tower that clamps to the desk |
+| Feeder motor | 28BYJ-48 5 V geared stepper |
 | Driver | ULN2003 breakout board, 6 female-to-female jumpers to the Pi header |
 | Printed parts | Cover plate, feeder housing with hopper, drum, end cap, axle pin, saddle, ramp inserts, hopper lid |
 | Fasteners | M3 × 12 self-tapping (8), M4 × 10 or M3 × 12 with shim (motor ears, 2), M2.5 × 10 with 5 mm nylon spacers (Pi, 4), M2.5 × 8 (driver, 2) |
@@ -221,7 +230,7 @@ means the drum is slipping on the shaft (use the counterbored drum). Delete
 
 ### Phone feed page (`feeder/app.py`)
 
-A small Flask app on the feeder Pi with a single **FEED** button wired to a
+The November version of the web page: a small Flask app with a single **FEED** button wired to a
 `/feed` route. It runs `feed_once.py`, which drives `feeder.py` non-interactively
 so the stepper logic lives in one place, and streams the vision Pi's camera
 underneath so you can watch the fish eat. It runs as the `feederweb` systemd
@@ -233,7 +242,10 @@ the systemd timer for scheduled feeds.
 STREAM_URL=http://<vision-pi>:5000/video_feed python3 app.py   # serves on :8080
 ```
 
-### Vision Pi (`vision/`)
+### Earlier vision build (`vision/`)
+
+This ran on a second Pi 5 before the final build moved the camera to the hub.
+It is kept here for the YOLOv8 detection work.
 
 | File | What it does |
 |---|---|
@@ -306,46 +318,43 @@ it in for real and stop at snug.
 
 </details>
 
-## Camera mount (next build)
+## Camera pan mount
 
-![Camera mount v5: desk clamp, telescoping post, dock](docs/images/renders/camera-mount-v5.png)
+An Arducam sits on a 3D-printed tower that clamps to the desk. A 28BYJ-48 in the
+base turns the post that carries the camera, and a printed thumbscrew and jaw
+hold the camera in its tray with no glue or tape. Each tap on the page is 5°, up
+to 90° each way. The ESP32 holds the limit and remembers the angle.
 
-The Arducam's stock metal stand is too short to see the whole tank, so a printed
-mount is designed and ready to print (v5, one combined KCL file): a clamp base
-that grips the desk edge sideways instead of standing free, a telescoping post
-with a height-lock knob, and a slide-in dock the camera cannot shake out of.
+The link to the Pi is USB serial instead of Wi-Fi, so panning keeps working when
+Wi-Fi drops. I reprinted the tower once because the first version had no room for
+the wiring plugs. The second has an open wiring deck closed by two lids.
 
-| Pod cutaway | Dock | Desk clamp |
+## Temperature node
+
+An ESP32 on a breadboard at the tank, with only the probe in the water:
+
+| DS18B20 adapter | ESP32 pin | Carries |
 |---|---|---|
-| ![pod](docs/images/renders/camera-mount-pod-cutaway.png) | ![dock](docs/images/renders/camera-mount-dock.png) | ![clamp](docs/images/renders/camera-mount-desk-clamp.png) |
+| `VCC` | 3V3 | 3.3 V power |
+| `GND` | GND | Ground |
+| `DAT` | D4 | 1-Wire data, pulled up on the adapter |
 
-A motorized pan head is designed for a later revision: a second 28BYJ-48 and
-driver sit stationary inside an enclosed pod in the base, driven by a spare
-ESP32 over Wi-Fi and powered by one USB-C cable from the Pi. A shaft runs up the
-column to a drum the camera rides on, giving about 350° of sweep with a soft
-stop (the camera's own USB cable is what would otherwise wind up). That lets the
-same camera pan between the tank and a second robot project on the floor behind
-it.
+Every 30 seconds it sends an HTTP POST to `/temp` on the Pi. The Pi throws away
+anything outside −10 to 60 °C and saves the rest with a timestamp. The page asks
+for the latest value every 15 seconds, and if the node goes quiet for 3 minutes
+it says when it last heard from it. Details are in
+[`esp32/README.md`](esp32/README.md).
 
-## ESP32 nodes (planned)
+## Results
 
-Two ESP32 jobs are next, and both are drawn in the 3D layout above:
-
-- **Water-quality node.** An ESP32 that lives dry behind the back glass in a
-  small printed probe saddle next to the feeder, with only the probes in the
-  water: a DS18B20 stainless temperature probe, a glass pH electrode on an
-  analog conditioning board, and a float switch at the waterline. It reads
-  every minute and publishes over Wi-Fi to an MQTT broker on the feeder Pi,
-  which logs to SQLite, shows the latest values on the feed page, and alerts
-  when temperature or pH leaves the safe band. Build stages: breadboard with
-  the probes in a cup of tank water, protoboard inside the printed saddle, then
-  a KiCad 2-layer PCB once the circuit has run for a month unchanged.
-- **Camera pan head.** The second ESP32 drives the pan-head stepper in the
-  camera mount's base pod, exposing a tiny HTTP endpoint the vision Pi calls.
-
-Proposed pin map, MQTT topics, parts list and the stage plan are in
-[`esp32/README.md`](esp32/README.md). Firmware is written against the
-breadboard in stage 1, so nothing untested lands here.
+| What I checked | Result |
+|---|---|
+| Uptime | 31 days with no manual restart |
+| Automatic feeding | Ran once a day at 8 AM, no double feeds in the log |
+| Remote feeding, video and panning | Worked from outside the lab network, no ports opened |
+| Water temperature | 25.6 to 26.3 °C on the days checked |
+| Dose | About 0.09 g, calculated from the 144 mm³ pocket. Not weighed yet |
+| Probe accuracy | Not checked against a reference thermometer yet |
 
 ## Machine learning
 
@@ -381,41 +390,22 @@ in hand.
 | Dose pocket (6 × 10 mm) held too much for eight small fish | Resized to 6 × 6 mm, confirmed by volume calculation |
 | Pellets crushed in the unused part of the feed slot | Two ramp inserts funnel pellets into the pocket |
 | Axle pin printed loose | Tape for now; CA glue or reprint at corrected diameter |
+| Camera view looked zoomed in | 1280 × 720 is a centre crop of the sensor; capturing at 2304 × 1296 gave the full view |
+| First pan tower had no room for the wiring plugs | Reprinted with an open wiring deck closed by two lids |
+| Temperature node lost its connection when Wi-Fi dropped | Pan control moved from Wi-Fi to USB serial so it does not depend on Wi-Fi |
 | Drum returned short of home | Step delay slowed from 1.5 ms to 2.5 ms; no PWM on coils while stepping |
 | microSD card stalled ("card stuck being busy", I/O errors) | Boot the feeder Pi from a USB stick, boot order set to USB first |
 | Hopper separate from housing kept coming loose | Fused into one body in v2 |
 
 ## Roadmap
 
-**Working**
-
-- All parts printed, drum fits the bore, cap and pin installed, motor mounted
-  and turning.
-- Pi 5 in the saddle, driver wired, homing repeatable at 2.5 ms per step.
-- `feeder.py` with position memory and daily limits.
-- Flask feed page with live camera stream, running as a service, reachable over
-  Tailscale.
-- Arducam stream with YOLOv8 boxes; feeder Pi booting from USB for reliability.
-
-**Next**
-
-- Glue or reprint the axle pin at the corrected size.
-- Print and install the two ramp inserts and the hopper lid.
-- Scheduled feeds (systemd timer calling `feed_once.py`).
-- Pipe `feed.log` timestamps into the vision data collection as feeding-event
-  labels.
-- Print the camera mount v5 (measure desk thickness and camera case first), then
-  add the pan head.
-- ESP32 water-quality node on a breadboard, then protoboard, then PCB.
-- Commit the `.kcl` and `.stl` sources and the geometry checker to `cad/`.
-
-**Longer term**
-
-- Cloud coordination: move the database and controller logic off the Pi so
-  multiple nodes are coordinated centrally.
-- Gaussian splat scan of the real tank with clickable part labels, served from
-  the Pi and shown on a lab display.
-- A gutted transparent LCD on the front glass showing live YOLO overlays.
+- Commit the final `app.py`, `pan.py` and both ESP32 sketches to this repo.
+- Commit the CAD sources and `.stl` files to `cad/`.
+- Weigh several doses on a 0.01 g scale.
+- Check the probe against a reference thermometer and store any offset.
+- Add a magnet and Hall-effect sensor so the Pi can confirm the drum got home
+  and catch a jam.
+- Add a non-contact water level sensor on the outside of the glass.
 
 ## Repository layout
 
@@ -439,7 +429,7 @@ smart-fish-tank/
 │   ├── templates/, static/
 │   └── requirements.txt
 ├── esp32/
-│   └── README.md              # water-quality node + pan head plan
+│   └── README.md              # temperature node + camera pan node
 ├── cad/
 │   └── README.md              # parts, dimensions, print settings, design history
 └── docs/
