@@ -138,6 +138,12 @@ Key dimensions:
 *The feeder Pi in its saddle with the ULN2003 driver screwed to the bridge,
 before the saddle went onto the plate.*
 
+![The saddle on the tank with the Pi, driver board and jumper wires labelled](docs/photos/pi-saddle-installed.jpg)
+
+![The cover plate on the tank with the feeder and Pi saddle labelled](docs/photos/feeder-on-tank-labeled.jpg)
+
+*Installed on the tank.*
+
 The rear cover plate closes the open back strip of the rimless tank and doubles
 as the feeder mount. The saddle's flat bridge sits on the plate and its tall leg
 hangs past the back edge, so the Pi stays behind the glass, out of the water and
@@ -320,6 +326,8 @@ it in for real and stop at snug.
 
 ## Camera pan mount
 
+![The Arducam on its 3D-printed pan mount](docs/photos/camera-pan-mount.jpg)
+
 An Arducam sits on a 3D-printed tower that clamps to the desk. A 28BYJ-48 in the
 base turns the post that carries the camera, and a printed thumbscrew and jaw
 hold the camera in its tray with no glue or tape. Each tap on the page is 5°, up
@@ -330,6 +338,8 @@ Wi-Fi drops. I reprinted the tower once because the first version had no room fo
 the wiring plugs. The second has an open wiring deck closed by two lids.
 
 ## Temperature node
+
+![ESP32 and DS18B20 adapter wired on a breadboard next to the tank](docs/photos/ae0df447-9535-4c87-97f3-e4fce5ff9c66.jpg)
 
 An ESP32 on a breadboard at the tank, with only the probe in the water:
 
